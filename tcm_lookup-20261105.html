@@ -52,6 +52,9 @@
         .summary { background: white; border-radius: 15px; padding: 15px; margin-top: 12px; text-align: center; }
         .summary .total { font-size: 26px; font-weight: bold; color: #28a745; }
         .summary .total-discount { font-size: 15px; color: #666; margin-top: 2px; }
+        .summary .custom-discount { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+        .summary .discount-input { width: 58px; padding: 2px 6px; font-size: 14px; text-align: center; border: 1px solid #bbb; border-radius: 6px; color: #333; }
+        .summary .discount-input:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 2px rgba(102,126,234,0.2); }
         .summary .count { color: #666; font-size: 13px; margin-top: 4px; }
         .copy-box { background: white; border-radius: 15px; padding: 15px; margin-top: 12px; }
         .copy-box h4 { margin: 0 0 10px 0; font-size: 14px; color: #333; }
@@ -252,6 +255,7 @@ const SHEET_URL_TABLET = 'https://docs.google.com/spreadsheets/d/1e4EjRPC43YBAoP
 let DB_KZ = {};      // 科中数据库
 let DB_TABLET = {};  // 锭劑数据库
 let showPrice = true;
+let customDiscount = 10;  // 自訂折數：預設10折（＝原價，乘數1.0），可由使用者於查詢結果即時調整
 let lastLoadTime = null;  // 上次加载时间（毫秒）
 const STALE_MS = 5 * 60 * 1000;  // 5分钟后自动刷新
  
@@ -2781,11 +2785,13 @@ function search() {
     // 折扣總額：0.58折／0.6折僅套用在科中（100g/200g）小計，錠劑不打折，折後金額需與錠劑小計相加
     const discount58Total = Math.round(stats.kzTotal * 0.58) + stats.tabletTotal;
     const discount60Total = Math.round(stats.kzTotal * 0.6) + stats.tabletTotal;
+    // 自訂折數：預設10折（原價），乘數＝customDiscount/10；規則同上，僅套用科中小計再加錠劑小計
+    const discountCustomTotal = Math.round(stats.kzTotal * customDiscount / 10) + stats.tabletTotal;
 
     // 汇总统计
     html += `<div class="summary">
         <div class="total">${showPrice && stats.total > 0 ? stats.total + ' 元' : '查詢完成'}</div>
-        ${showPrice && stats.total > 0 ? `<div class="total-discount">58折：${discount58Total} 元　60折：${discount60Total} 元</div>` : ''}
+        ${showPrice && stats.total > 0 ? `<div class="total-discount">58折：${discount58Total} 元　60折：${discount60Total} 元　<label class="custom-discount"><input type="number" class="discount-input" id="customDiscountInput" value="${customDiscount}" min="0.1" step="0.1" inputmode="decimal" title="填寫折數，10折＝原價，例如8折填8、58折填5.8">折：<span id="customDiscountAmount">${discountCustomTotal} 元</span></label></div>` : ''}
         <div class="count">✅ 有貨 ${stats.inStockItems} 項（${stats.inStock} 瓶） | 📋 合約 ${stats.contractItems} 項（${stats.contract} 瓶） | ⚠️ 缺貨 ${stats.outStockItems} 項 | ⏳ 預訂 ${stats.bookingItems} 項${stats.unknownItems ? ` | ❓ 未知 ${stats.unknownItems} 項` : ''}</div>
     </div>`;
     
@@ -2798,6 +2804,21 @@ function search() {
  
     // 更新DOM
     document.getElementById('result').innerHTML = html;
+
+    // 自訂折數輸入框：使用者修改折數即時重算第三個折後金額（不影響58折／60折）
+    const customInput = document.getElementById('customDiscountInput');
+    if (customInput) {
+        const customAmountEl = document.getElementById('customDiscountAmount');
+        customInput.addEventListener('input', function () {
+            const d = parseFloat(this.value);
+            // 僅接受大於0的有效數字；無效輸入時保留上一次金額，不更新 customDiscount
+            if (isFinite(d) && d > 0) {
+                customDiscount = d;
+                const amt = Math.round(stats.kzTotal * d / 10) + stats.tabletTotal;
+                customAmountEl.textContent = amt + ' 元';
+            }
+        });
+    }
  
     // 绑定复制按钮
     document.getElementById('copyBtn').addEventListener('click', function() {
