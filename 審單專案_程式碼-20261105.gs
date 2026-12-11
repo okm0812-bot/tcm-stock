@@ -829,6 +829,34 @@ function dedupeChanges_(changes) {
   return { added: outAdded, removed: outRemoved, statusChanged: outStatus };
 }
 
+// 再用「上一份快照」與「這批新快照」交叉驗一次：
+// 上一份快照已經有的品項不可能是新增（多為品名尾端多一個錠的假異動）；
+// 這批快照仍有的品項不可能是消失。prevKeys 為空（第一次建快照）時不擋新增。
+function filterFakeChanges_(changes, prevKeys, newKeys) {
+  changes = changes || {};
+  prevKeys = prevKeys || {};
+  newKeys = newKeys || {};
+  var hasPrev = Object.keys(prevKeys).length > 0;
+  var outAdded = (changes.added || []).filter(function(it) {
+    if (!hasPrev) return true;
+    var k = changeKeyOf_(it.db, it.name);
+    if (prevKeys[k]) {
+      Logger.log('略過假新增（上一份快照已有）：' + it.name);
+      return false;
+    }
+    return true;
+  });
+  var outRemoved = (changes.removed || []).filter(function(it) {
+    var k = changeKeyOf_(it.db, it.name);
+    if (newKeys[k]) {
+      Logger.log('略過假消失（這批快照仍有）：' + it.name);
+      return false;
+    }
+    return true;
+  });
+  return { added: outAdded, removed: outRemoved, statusChanged: changes.statusChanged || [] };
+}
+
 function getSnapshot(e) {
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
   var snapshotSheet = getOrCreateSheet(ss, SNAPSHOT_SHEET, ['日期', '資料庫類型', '品名', '狀態']);
@@ -977,6 +1005,27 @@ function writeChangesAndSnapshot(date, changes, snapshot) {
     var changesSheet = getOrCreateSheet(ss, CHANGES_SHEET, ['日期', '資料庫類型', '品名', '舊狀態', '新狀態', '異動類型']);
     var snapshotSheet = getOrCreateSheet(ss, SNAPSHOT_SHEET, ['日期', '資料庫類型', '品名', '狀態']);
 
+    // 先讀上一份快照：用來擋掉「同一品項只是名字多一個字」造成的假異動
+    // （例如舊版頁面把「川七錠1000T」再補一個錠，變成「川七錠1000T錠」）
+    var prevDate = '';
+    var existing = snapshotSheet.getDataRange().getValues();
+    var prevKeys = {};
+    for (var p = 1; p < existing.length; p++) {
+      var pd = normalizeDate_(existing[p][0]);
+      if (!pd) continue;
+      if (pd > prevDate) prevDate = pd;
+      prevKeys[(existing[p][1] === '錠劑' ? 'TB' : 'KZ') + ':' + normChangeName_(existing[p][2])] = true;
+    }
+
+    // 這批新快照比對用的 key
+    var newKeys = {};
+    for (var nk in snapshot) {
+      newKeys[nk.substring(0, 2) + ':' + normChangeName_(nk.substring(3))] = true;
+    }
+
+    // 上一份快照已經有的品項不可能算「新增」；這批快照仍有的品項不可能算「消失」
+    changes = filterFakeChanges_(changes, prevKeys, newKeys);
+
     if (changes.added) {
       changes.added.forEach(function(item) {
         changeRows.push([date, item.db, item.name, '(新增)', item.status, '新增']);
@@ -1008,14 +1057,7 @@ function writeChangesAndSnapshot(date, changes, snapshot) {
       snapshotRows.push([date, prefix === 'TB:' ? '錠劑' : '科中', key.substring(3), snapshot[key]]);
     }
 
-    // 快照只保留最新一份：先取出舊快照日期（當作這批異動的基準日），再整表覆蓋
-    var prevDate = '';
-    var existing = snapshotSheet.getDataRange().getValues();
-    for (var i = 1; i < existing.length; i++) {
-      var d = normalizeDate_(existing[i][0]);
-      if (d && d > prevDate) prevDate = d;
-    }
-
+    // 快照只保留最新一份：舊快照日期已在前面讀取時取得（prevDate），這裡直接整表覆蓋
     snapshotSheet.clearContents();
     snapshotSheet.getRange(1, 1, 1, 4)
       .setValues([['日期', '資料庫類型', '品名', '狀態']])

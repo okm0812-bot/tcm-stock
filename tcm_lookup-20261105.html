@@ -1678,10 +1678,19 @@ function saveStockCache() {
 
 // 把一份庫存資料套用到畫面上（線上取得與本機快取共用同一條路徑）
 function applyStockData(tempKZ, tempTablet) {
+    // 清掉舊版留下的重複名稱：早期版本會把結尾是顆數 T 的品項再補一個「錠」，
+    // 產生「川七錠1000T錠」這種多一字的 key。只要本尊「川七錠1000T」也在，就把多的那個移除。
+    const suffixCharSet = TABLET_SUFFIX.join('');
+    for (const name of Object.keys(tempTablet)) {
+        if (!name.endsWith('錠')) continue;
+        const base = name.slice(0, -1);
+        if (base.indexOf('錠') !== -1 && tempTablet[base]) delete tempTablet[name];
+    }
+
     // 容錯：錠劑庫 key 若完全沒有「錠」字，自動補上 alias（如「麻杏薏甘湯」→ 也建「麻杏薏甘湯錠」）
     // 只在「整串都沒有錠字」時才補；名稱中間已有錠的（如「川七錠1000T」，結尾是顆數 T）
     // 不再重複建「川七錠1000T錠」，避免同名兩筆同分造成「有疑問、請確認」。
-    const tabletSuffixChars = TABLET_SUFFIX.join('');
+    const tabletSuffixChars = suffixCharSet;
     for (const [name, data] of Object.entries(tempTablet)) {
         if (!new RegExp(`[${tabletSuffixChars}]`).test(name)) {
             const alias = name + TABLET_SUFFIX[0];
