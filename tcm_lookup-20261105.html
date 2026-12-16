@@ -870,8 +870,8 @@ function normalizeSearchText(text) {
     // 簡體 → 繁體
     s = toTraditional(s);
 
-    // 異體字：蔘＝參（丹蔘／人蔘／蔘苓白朮散 等寫法與庫內「參」相通）
-    s = s.replace(/蔘/g, '參');
+    // 異體字：蔘／葠／薓／篸＝參（丹蔘、丹篸、人蔘、蔘苓白朮散 等寫法與庫內「參」相通）
+    s = s.replace(/[蔘葠薓篸]/g, '參');
 
     // 全形英數 → 半形
     s = s.replace(/[Ａ-Ｚａ-ｚ０-９]/g, c => {
